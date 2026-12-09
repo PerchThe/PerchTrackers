@@ -13,6 +13,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.Ageable;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Trident;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -434,14 +435,20 @@ public class TrackerListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamageDealt(EntityDamageByEntityEvent e) {
-        if (!(e.getDamager() instanceof Player)) return;
         if (e.getFinalDamage() <= 0) return;
 
-        Player player = (Player) e.getDamager();
+        Player player = null;
+        if (e.getDamager() instanceof Player directPlayer) {
+            player = directPlayer;
+        } else if (e.getDamager() instanceof Projectile projectile && projectile.getShooter() instanceof Player shooter) {
+            player = shooter;
+        }
+
+        if (player == null) return;
+
         int damage = (int) Math.round(e.getFinalDamage());
         checkTrackers(player, "DAMAGE_DEALT", e.getEntity().getType().name(), damage, null);
     }
-
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onJump(PlayerJumpEvent e) {
         checkTrackers(e.getPlayer(), "JUMP", null, 1, null);
