@@ -30,6 +30,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.entity.Snowball;
+
 
 import java.util.*;
 
@@ -524,4 +526,14 @@ public class TrackerListener implements Listener {
 
         checkTrackers(player, "CRAFT_ITEM", targetName, totalAmount, null);
     }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSnowballThrow(ProjectileLaunchEvent e) {
+        if (!(e.getEntity() instanceof Snowball snowball)) return;
+        if (!(snowball.getShooter() instanceof Player player)) return;
+
+        checkTrackers(player, "SNOWBALL_THROW", Material.SNOWBALL.name(), 1, null);
+    }
+
+
 }
