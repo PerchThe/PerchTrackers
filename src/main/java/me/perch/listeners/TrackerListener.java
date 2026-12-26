@@ -13,6 +13,8 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.Ageable;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Trident;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -28,6 +30,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.entity.Snowball;
+
 
 import java.util.*;
 
@@ -347,7 +351,27 @@ public class TrackerListener implements Listener {
         double eyeY = victim.getEyeLocation().getY();
 
         if (projectileY > (eyeY - 0.25) && projectileY < (eyeY + 0.5)) {
-            checkTrackers(shooter, "HEADSHOT", victim.getType().name(), 1, null);
+            if (projectile instanceof Trident trident) {
+                List<String> trackerIds = eventTrackerCache.get("HEADSHOT");
+
+                if (trackerIds != null && !trackerIds.isEmpty()) {
+                    ItemStack tridentItem = trident.getItem();
+
+                    checkSingleItem(
+                            tridentItem,
+                            trackerIds,
+                            victim.getType().name(),
+                            1,
+                            null
+                    );
+
+                    // Ensures the modified tracker is retained when picked up
+                    // or returned through Loyalty.
+                    trident.setItem(tridentItem);
+                }
+            } else {
+                checkTrackers(shooter, "HEADSHOT", victim.getType().name(), 1, null);
+            }
         }
     }
 
@@ -423,14 +447,20 @@ public class TrackerListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamageDealt(EntityDamageByEntityEvent e) {
-        if (!(e.getDamager() instanceof Player)) return;
         if (e.getFinalDamage() <= 0) return;
 
-        Player player = (Player) e.getDamager();
+        Player player = null;
+        if (e.getDamager() instanceof Player directPlayer) {
+            player = directPlayer;
+        } else if (e.getDamager() instanceof Projectile projectile && projectile.getShooter() instanceof Player shooter) {
+            player = shooter;
+        }
+
+        if (player == null) return;
+
         int damage = (int) Math.round(e.getFinalDamage());
         checkTrackers(player, "DAMAGE_DEALT", e.getEntity().getType().name(), damage, null);
     }
-
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onJump(PlayerJumpEvent e) {
         checkTrackers(e.getPlayer(), "JUMP", null, 1, null);
@@ -506,4 +536,14 @@ public class TrackerListener implements Listener {
 
         checkTrackers(player, "CRAFT_ITEM", targetName, totalAmount, null);
     }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSnowballThrow(ProjectileLaunchEvent e) {
+        if (!(e.getEntity() instanceof Snowball snowball)) return;
+        if (!(snowball.getShooter() instanceof Player player)) return;
+
+        checkTrackers(player, "SNOWBALL_THROW", Material.SNOWBALL.name(), 1, null);
+    }
+
+
 }
