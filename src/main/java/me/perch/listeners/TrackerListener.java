@@ -214,9 +214,14 @@ public class TrackerListener implements Listener {
             }
 
             cursor.setAmount(cursor.getAmount() - 1);
+            e.setCurrentItem(current); // Explicitly set item back to fix slot desync
+
             player.sendMessage(plugin.getConfigManager().getPrefix() +
                     plugin.getConfigManager().getMessage("tracker_remover_used"));
             playApplicationEffects(player);
+
+            // Force inventory update to fix client desyncs
+            Bukkit.getScheduler().runTask(plugin, player::updateInventory);
             return;
         }
 
@@ -252,10 +257,15 @@ public class TrackerListener implements Listener {
 
         e.setCancelled(true);
         cursor.setAmount(cursor.getAmount() - 1);
+        e.setCurrentItem(current); // Explicitly set item back to fix slot desync
+
         player.sendMessage(plugin.getConfigManager().getPrefix() +
                 plugin.getConfigManager().getMessage("tracker_applied"));
 
         playApplicationEffects(player);
+
+        // Force inventory update to fix client desyncs in armor slots
+        Bukkit.getScheduler().runTask(plugin, player::updateInventory);
     }
 
     private boolean removeAllTrackersFromItem(ItemStack item, Player player) {
