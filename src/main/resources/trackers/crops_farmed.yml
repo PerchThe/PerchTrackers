@@ -6,13 +6,14 @@ description:
   - "&fOne-time use tracker."
   - "&f"
   - "&eApplies to:"
-  - "&fHoes"
+  - "&fHoes, Axes, Swords"
   - ""
   - "&eDrag and drop&f onto item to apply."
 only-fully-grown: true
 allowed-items:
   - "*_HOE"
   - "*_AXE"
+  - "*_SWORD"
 allowed-targets:
   - "WHEAT"
   - "CARROTS"
