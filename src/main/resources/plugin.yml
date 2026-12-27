@@ -1,4 +1,4 @@
-name: PerchTrackers
+name: EvergreenTrackers
 version: 1.1.0
 main: me.perch.Trackers
 api-version: 1.21.11
@@ -8,9 +8,14 @@ depend:
 commands:
   trackers:
     description: Admin command to manage trackers
-    usage: /trackers <give|remove>
+    usage: /trackers <give|remove|reload>
     permission: perchtrackers.admin
 permissions:
   perchtrackers.admin:
     description: Allows full access to tracker commands
     default: op
+  evergreentrackers.admin:
+    description: Allows full access to tracker commands
+    default: op
+    children:
+      perchtrackers.admin: true

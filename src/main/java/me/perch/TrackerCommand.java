@@ -25,7 +25,7 @@ public class TrackerCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
 
-        if (!sender.hasPermission("perchtrackers.admin")) return true;
+        if (!sender.hasPermission("perchtrackers.admin") && !sender.hasPermission("evergreentrackers.admin")) return true;
 
         if (args.length < 1) return false;
         String prefix = plugin.getConfigManager().getPrefix();
@@ -108,7 +108,7 @@ public class TrackerCommand implements CommandExecutor, TabCompleter {
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (!sender.hasPermission("perchtrackers.admin")) return Collections.emptyList();
+        if (!sender.hasPermission("perchtrackers.admin") && !sender.hasPermission("evergreentrackers.admin")) return Collections.emptyList();
 
         List<String> completions = new ArrayList<>();
 

@@ -76,7 +76,7 @@ public class ConvertOldTrackersListener implements Listener {
 
         ItemMeta meta = item.getItemMeta();
 
-        NamespacedKey trackerIdKey = new NamespacedKey(plugin, "tracker_id");
+        NamespacedKey trackerIdKey = new NamespacedKey("perchtrackers", "tracker_id");
         if (meta.getPersistentDataContainer().has(trackerIdKey, PersistentDataType.STRING)) {
             return false;
         }
@@ -99,7 +99,7 @@ public class ConvertOldTrackersListener implements Listener {
 
                 if (lowerStripped.startsWith(oldName)) {
                     String newId = entry.getValue();
-                    NamespacedKey statKey = new NamespacedKey(plugin, "tracker_stat_" + newId);
+                    NamespacedKey statKey = me.perch.util.ItemUtil.statKey(newId);
 
                     if (meta.getPersistentDataContainer().has(statKey, PersistentDataType.INTEGER)) {
                         break;

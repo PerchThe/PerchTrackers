@@ -15,15 +15,19 @@ public class ItemUtil {
 
     private static final NumberFormat COMMA_FORMAT = NumberFormat.getNumberInstance(Locale.US);
 
+    public static NamespacedKey statKey(String trackerId) {
+        return new NamespacedKey("perchtrackers", "tracker_stat_" + trackerId.toLowerCase(Locale.ROOT));
+    }
+
     public static boolean hasTracker(ItemStack item, String trackerId) {
         if (item == null || !item.hasItemMeta()) return false;
-        NamespacedKey key = new NamespacedKey(Trackers.getInstance(), "tracker_stat_" + trackerId);
+        NamespacedKey key = statKey(trackerId);
         return item.getItemMeta().getPersistentDataContainer().has(key, PersistentDataType.INTEGER);
     }
 
     public static int getTrackerStat(ItemStack item, String trackerId) {
         if (item == null || !item.hasItemMeta()) return 0;
-        NamespacedKey key = new NamespacedKey(Trackers.getInstance(), "tracker_stat_" + trackerId);
+        NamespacedKey key = statKey(trackerId);
         return item.getItemMeta().getPersistentDataContainer().getOrDefault(key, PersistentDataType.INTEGER, 0);
     }
 
@@ -34,7 +38,7 @@ public class ItemUtil {
     public static void increaseTracker(ItemStack item, String trackerId, int amount) {
         if (item == null || !item.hasItemMeta()) return;
 
-        NamespacedKey key = new NamespacedKey(Trackers.getInstance(), "tracker_stat_" + trackerId);
+        NamespacedKey key = statKey(trackerId);
         ItemMeta meta = item.getItemMeta();
 
         int current = meta.getPersistentDataContainer().getOrDefault(key, PersistentDataType.INTEGER, 0);
@@ -47,7 +51,7 @@ public class ItemUtil {
         if (item == null || !item.hasItemMeta()) return;
 
         ItemMeta meta = item.getItemMeta();
-        NamespacedKey key = new NamespacedKey(Trackers.getInstance(), "tracker_stat_" + trackerId);
+        NamespacedKey key = statKey(trackerId);
 
         meta.getPersistentDataContainer().remove(key);
 

@@ -254,7 +254,7 @@ public class TrackerListener implements Listener {
         }
 
         ItemMeta toolMeta = current.getItemMeta();
-        toolMeta.getPersistentDataContainer().set(new org.bukkit.NamespacedKey(plugin, "tracker_stat_" + trackerId), PersistentDataType.INTEGER, 0);
+        toolMeta.getPersistentDataContainer().set(ItemUtil.statKey(trackerId), PersistentDataType.INTEGER, 0);
         current.setItemMeta(toolMeta);
 
         ItemUtil.updateItemLore(current, trackerId, config.getString("lore-format"));

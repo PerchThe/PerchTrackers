@@ -23,8 +23,9 @@ public class TrackerManager {
 
     public TrackerManager(Trackers plugin) {
         this.plugin = plugin;
-        this.TRACKER_ID_KEY = new NamespacedKey(plugin, "tracker_id");
-        this.TRACKER_REMOVER_KEY = new NamespacedKey(plugin, "tracker_remover");
+        // Keep exact legacy namespace ("perchtrackers") so all tracked items, tracker vouchers, removers, and /wtb tracker keep working 1:1
+        this.TRACKER_ID_KEY = new NamespacedKey("perchtrackers", "tracker_id");
+        this.TRACKER_REMOVER_KEY = new NamespacedKey("perchtrackers", "tracker_remover");
 
         createDefaults();
         loadTrackers();
