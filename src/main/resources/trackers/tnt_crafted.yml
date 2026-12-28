@@ -14,6 +14,6 @@ allowed-items:
   - "*_CHESTPLATE"
   - "*_LEGGINGS"
   - "*_BOOTS"
-  - "*_ELYTRA"
+  - "ELYTRA"
 allowed-targets:
   - "TNT"

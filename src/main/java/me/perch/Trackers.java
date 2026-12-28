@@ -11,6 +11,7 @@ public class Trackers extends JavaPlugin {
     private static Trackers instance;
     private TrackerManager trackerManager;
     private ConfigManager configManager;
+    private TrackerListener trackerListener;
 
     private void migrateLegacyDataFolder(String legacyName) {
         java.io.File oldDir = new java.io.File(getDataFolder().getParentFile(), legacyName);
@@ -50,13 +51,13 @@ public class Trackers extends JavaPlugin {
 
         this.configManager = new ConfigManager(this);
         this.trackerManager = new TrackerManager(this);
-        this.trackerManager.loadTrackers();
 
         TrackerCommand trackerCmd = new TrackerCommand(this);
         getCommand("trackers").setExecutor(trackerCmd);
         getCommand("trackers").setTabCompleter(trackerCmd);
 
-        getServer().getPluginManager().registerEvents(new TrackerListener(this), this);
+        this.trackerListener = new TrackerListener(this);
+        getServer().getPluginManager().registerEvents(this.trackerListener, this);
 
         getServer().getPluginManager().registerEvents(new ConvertOldTrackersListener(this), this);
 
@@ -73,5 +74,9 @@ public class Trackers extends JavaPlugin {
 
     public ConfigManager getConfigManager() {
         return configManager;
+    }
+
+    public TrackerListener getTrackerListener() {
+        return trackerListener;
     }
 }

@@ -47,6 +47,10 @@ public class ConvertOldTrackersListener implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
+        // Disabled by default so player-typed /lore cannot forge extractable PDC trackers.
+        if (!plugin.getConfig().getBoolean("convert-old-trackers", false)) {
+            return;
+        }
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (event.getPlayer().isOnline()) {
                 convertInventory(event.getPlayer());
@@ -99,6 +103,11 @@ public class ConvertOldTrackersListener implements Listener {
 
                 if (lowerStripped.startsWith(oldName)) {
                     String newId = entry.getValue();
+                    var trackerCfg = plugin.getTrackerManager().getTrackerConfig(newId);
+                    if (trackerCfg == null) break;
+                    if (!isAllowedItem(item.getType().name(), trackerCfg.getStringList("allowed-items"))) {
+                        break;
+                    }
                     NamespacedKey statKey = me.perch.util.ItemUtil.statKey(newId);
 
                     if (meta.getPersistentDataContainer().has(statKey, PersistentDataType.INTEGER)) {
@@ -117,6 +126,12 @@ public class ConvertOldTrackersListener implements Listener {
                                     statKey,
                                     PersistentDataType.INTEGER,
                                     value
+                            );
+                            // Mark lore-converted trackers so they can never be extracted into tradeable tracker items
+                            meta.getPersistentDataContainer().set(
+                                    me.perch.util.ItemUtil.legacyConvertedKey(newId),
+                                    PersistentDataType.BYTE,
+                                    (byte) 1
                             );
 
                             changed = true;
@@ -143,6 +158,21 @@ public class ConvertOldTrackersListener implements Listener {
             return true;
         }
 
+        return false;
+    }
+
+    private boolean isAllowedItem(String candidate, List<String> allowedList) {
+        if (allowedList == null || allowedList.isEmpty()) return false;
+        for (String allowed : allowedList) {
+            if (allowed.equals("*")) return true;
+            if (allowed.startsWith("*")) {
+                if (candidate.endsWith(allowed.substring(1))) return true;
+            } else if (allowed.endsWith("*")) {
+                if (candidate.startsWith(allowed.substring(0, allowed.length() - 1))) return true;
+            } else if (candidate.equalsIgnoreCase(allowed)) {
+                return true;
+            }
+        }
         return false;
     }
 }

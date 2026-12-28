@@ -9,8 +9,12 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.Sound;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.Ageable;
+import org.bukkit.block.data.type.CaveVinesPlant;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
@@ -22,10 +26,14 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.*;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.CraftItemEvent;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.*;
 import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -105,18 +113,39 @@ public class TrackerListener implements Listener {
         return false;
     }
 
+    private boolean isArmorItem(Material mat) {
+        if (mat == null) return false;
+        if (mat == Material.ELYTRA || mat == Material.TURTLE_HELMET || mat == Material.CARVED_PUMPKIN) return true;
+        String name = mat.name();
+        return name.endsWith("_HELMET")
+                || name.endsWith("_CHESTPLATE")
+                || name.endsWith("_LEGGINGS")
+                || name.endsWith("_BOOTS");
+    }
+
     private void checkTrackers(Player player, String eventType, String targetName, int amount, Block blockContext) {
+        checkTrackers(player, eventType, targetName, amount, blockContext, player.getInventory().getItemInMainHand(), null);
+    }
+
+    private void checkTrackers(Player player, String eventType, String targetName, int amount, Block blockContext, ItemStack activeTool, Boolean overrideFullyGrown) {
         List<String> applicableTrackerIds = eventTrackerCache.get(eventType);
         if (applicableTrackerIds == null || applicableTrackerIds.isEmpty()) return;
 
-        checkSingleItem(player.getInventory().getItemInMainHand(), applicableTrackerIds, targetName, amount, blockContext);
-        checkSingleItem(player.getInventory().getItemInOffHand(), applicableTrackerIds, targetName, amount, blockContext);
+        // Only track non-armor tools in the single active hand (prevents off-hand dual-wield and 6-piece held-armor exploits)
+        if (activeTool != null && !activeTool.getType().isAir() && !isArmorItem(activeTool.getType())) {
+            checkSingleItem(activeTool, applicableTrackerIds, targetName, amount, blockContext, overrideFullyGrown);
+        }
+        // Only track armor pieces when actually worn in armor slots
         for (ItemStack armor : player.getInventory().getArmorContents()) {
-            checkSingleItem(armor, applicableTrackerIds, targetName, amount, blockContext);
+            checkSingleItem(armor, applicableTrackerIds, targetName, amount, blockContext, overrideFullyGrown);
         }
     }
 
     private void checkSingleItem(ItemStack item, List<String> possibleIds, String targetName, int amount, Block blockContext) {
+        checkSingleItem(item, possibleIds, targetName, amount, blockContext, null);
+    }
+
+    private void checkSingleItem(ItemStack item, List<String> possibleIds, String targetName, int amount, Block blockContext, Boolean overrideFullyGrown) {
         if (item == null || item.getType() == Material.AIR) return;
 
         if (!wildCardMaterialActive && !monitoredMaterials.contains(item.getType())) {
@@ -129,19 +158,23 @@ public class TrackerListener implements Listener {
             if (!ItemUtil.hasTracker(item, id)) continue;
 
             YamlConfiguration config = plugin.getTrackerManager().getTrackerConfig(id);
+            if (config == null) continue;
 
             if (!isAllowed(item.getType().name(), config.getStringList("allowed-items"))) continue;
             if (targetName != null && !isAllowed(targetName, config.getStringList("allowed-targets"))) continue;
 
-            if (blockContext != null && config.getBoolean("only-fully-grown", false)) {
-                Material type = blockContext.getType();
-                boolean isVerticalCrop = type == Material.SUGAR_CANE || type == Material.CACTUS ||
-                        type == Material.BAMBOO || type == Material.KELP ||
-                        type == Material.KELP_PLANT;
+            if (config.getBoolean("only-fully-grown", false)) {
+                if (overrideFullyGrown != null) {
+                    if (!overrideFullyGrown) continue;
+                } else if (blockContext != null) {
+                    Material type = blockContext.getType();
+                    boolean isVerticalCrop = type == Material.SUGAR_CANE || type == Material.CACTUS ||
+                            type == Material.BAMBOO || type == Material.KELP ||
+                            type == Material.KELP_PLANT;
 
-                if (!isVerticalCrop && blockContext.getBlockData() instanceof Ageable) {
-                    Ageable ageable = (Ageable) blockContext.getBlockData();
-                    if (ageable.getAge() != ageable.getMaximumAge()) continue;
+                    if (!isVerticalCrop && blockContext.getBlockData() instanceof Ageable ageable) {
+                        if (ageable.getAge() != ageable.getMaximumAge()) continue;
+                    }
                 }
             }
 
@@ -193,20 +226,22 @@ public class TrackerListener implements Listener {
         return max == Integer.MAX_VALUE ? 1 : max;
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onInventoryClick(InventoryClickEvent e) {
+        if (e.getClickedInventory() == null || e.getClickedInventory().getType() != InventoryType.PLAYER) return;
+        if (e.getSlotType() == InventoryType.SlotType.RESULT || e.getSlotType() == InventoryType.SlotType.CRAFTING) return;
         if (e.getCursor() == null || e.getCurrentItem() == null) return;
         if (e.getCursor().getType() == Material.AIR || e.getCurrentItem().getType() == Material.AIR) return;
 
         ItemStack cursor = e.getCursor();
         ItemStack current = e.getCurrentItem();
 
-        if (!(e.getWhoClicked() instanceof Player)) return;
-        Player player = (Player) e.getWhoClicked();
+        if (!(e.getWhoClicked() instanceof Player player)) return;
 
         if (!cursor.hasItemMeta()) return;
 
         if (plugin.getTrackerManager().isTrackerRemover(cursor)) {
+            if (current.getAmount() != 1) return;
             e.setCancelled(true);
 
             boolean removedAny = removeAllTrackersFromItem(current, player);
@@ -231,6 +266,21 @@ public class TrackerListener implements Listener {
 
         if (!cursor.getItemMeta().getPersistentDataContainer().has(plugin.getTrackerManager().TRACKER_ID_KEY, PersistentDataType.STRING)) {
             return;
+        }
+
+        if (current.getAmount() != 1) {
+            player.sendMessage(plugin.getConfigManager().getPrefix() +
+                    plugin.getConfigManager().getMessage("invalid_item_type"));
+            e.setCancelled(true);
+            return;
+        }
+
+        if (current.hasItemMeta()) {
+            var targetPdc = current.getItemMeta().getPersistentDataContainer();
+            if (targetPdc.has(plugin.getTrackerManager().TRACKER_ID_KEY, PersistentDataType.STRING)
+                    || plugin.getTrackerManager().isTrackerRemover(current)) {
+                return;
+            }
         }
 
         String trackerId = cursor.getItemMeta().getPersistentDataContainer().get(plugin.getTrackerManager().TRACKER_ID_KEY, PersistentDataType.STRING);
@@ -281,12 +331,14 @@ public class TrackerListener implements Listener {
             YamlConfiguration config = plugin.getTrackerManager().getTrackerConfig(id);
             if (config == null) continue;
 
-            ItemStack returnedTracker = plugin.getTrackerManager().getTrackerItem(id);
-            if (returnedTracker != null) {
-                HashMap<Integer, ItemStack> leftovers = player.getInventory().addItem(returnedTracker);
-                leftovers.values().forEach(leftover ->
-                        player.getWorld().dropItemNaturally(player.getLocation(), leftover)
-                );
+            if (!ItemUtil.isLegacyConverted(item, id)) {
+                ItemStack returnedTracker = plugin.getTrackerManager().getTrackerItem(id);
+                if (returnedTracker != null) {
+                    HashMap<Integer, ItemStack> leftovers = player.getInventory().addItem(returnedTracker);
+                    leftovers.values().forEach(leftover ->
+                            player.getWorld().dropItemNaturally(player.getLocation(), leftover)
+                    );
+                }
             }
 
             ItemUtil.removeTracker(item, id, config.getString("lore-format"));
@@ -296,13 +348,35 @@ public class TrackerListener implements Listener {
         return removed;
     }
 
+    private Sound resolveSound(String rawName) {
+        if (rawName == null || rawName.isBlank()) return Sound.ENTITY_PLAYER_LEVELUP;
+        String trimmed = rawName.trim().toLowerCase(Locale.ROOT);
+        NamespacedKey direct = NamespacedKey.fromString(trimmed);
+        if (direct != null) {
+            Sound s = Registry.SOUNDS.get(direct);
+            if (s != null) return s;
+        }
+        String dotted = trimmed.replace('_', '.');
+        Sound byDot = Registry.SOUNDS.get(NamespacedKey.minecraft(dotted));
+        if (byDot != null) return byDot;
+        for (Sound s : Registry.SOUNDS) {
+            if (s.getKey().getKey().replace('.', '_').equalsIgnoreCase(trimmed)) {
+                return s;
+            }
+        }
+        return Sound.ENTITY_PLAYER_LEVELUP;
+    }
+
     private void playApplicationEffects(Player player) {
         if (plugin.getConfig().getBoolean("application-effects.sound.enabled", true)) {
             try {
                 String soundName = plugin.getConfig().getString("application-effects.sound.type", "ENTITY_PLAYER_LEVELUP");
                 float volume = (float) plugin.getConfig().getDouble("application-effects.sound.volume", 1.0);
                 float pitch = (float) plugin.getConfig().getDouble("application-effects.sound.pitch", 1.0);
-                player.playSound(player.getLocation(), org.bukkit.Sound.valueOf(soundName.toUpperCase()), volume, pitch);
+                Sound sound = resolveSound(soundName);
+                if (sound != null) {
+                    player.playSound(player.getLocation(), sound, volume, pitch);
+                }
             } catch (Exception ignored) {}
         }
 
@@ -317,8 +391,8 @@ public class TrackerListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBowShoot(EntityShootBowEvent e) {
-        if (e.getEntity() instanceof Player) {
-            checkTrackers((Player) e.getEntity(), "SHOOT_BOW", null, 1, null);
+        if (e.getEntity() instanceof Player player) {
+            checkTrackers(player, "SHOOT_BOW", null, 1, null, e.getBow(), null);
         }
     }
 
@@ -401,28 +475,55 @@ public class TrackerListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onInteractBlock(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         if (e.getClickedBlock() == null) return;
 
-        Material type = e.getClickedBlock().getType();
+        Player player = e.getPlayer();
+        Block block = e.getClickedBlock();
+        Material type = block.getType();
 
-        if (type == Material.SWEET_BERRY_BUSH || type == Material.CAVE_VINES || type == Material.CAVE_VINES_PLANT) {
-            checkTrackers(e.getPlayer(), "BLOCK_BREAK", type.name(), 1, e.getClickedBlock());
-        }
+        if (type == Material.SWEET_BERRY_BUSH) {
+            if (!(block.getBlockData() instanceof Ageable ageable)) return;
+            int beforeAge = ageable.getAge();
+            if (beforeAge < 2) return;
+            boolean wasFullyGrown = beforeAge == ageable.getMaximumAge();
+            Location loc = block.getLocation();
 
-        else if (type == Material.CAKE || type.name().endsWith("CANDLE_CAKE")) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!player.isOnline()) return;
+                Block now = loc.getBlock();
+                if (now.getType() != Material.SWEET_BERRY_BUSH) return;
+                if (!(now.getBlockData() instanceof Ageable after)) return;
+                if (after.getAge() < beforeAge) {
+                    checkTrackers(player, "BLOCK_BREAK", type.name(), 1, null,
+                            player.getInventory().getItemInMainHand(), wasFullyGrown);
+                }
+            });
+        } else if (type == Material.CAVE_VINES || type == Material.CAVE_VINES_PLANT) {
+            if (!(block.getBlockData() instanceof CaveVinesPlant cvp) || !cvp.isBerries()) return;
+            Location loc = block.getLocation();
 
-            Player player = e.getPlayer();
-            Block block = e.getClickedBlock();
-
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!player.isOnline()) return;
+                Block now = loc.getBlock();
+                if (now.getType() != Material.CAVE_VINES && now.getType() != Material.CAVE_VINES_PLANT) return;
+                if (now.getBlockData() instanceof CaveVinesPlant after && !after.isBerries()) {
+                    checkTrackers(player, "BLOCK_BREAK", type.name(), 1, null,
+                            player.getInventory().getItemInMainHand(), true);
+                }
+            });
+        } else if (type == Material.CAKE || type.name().endsWith("CANDLE_CAKE")) {
             if (!(block.getBlockData() instanceof org.bukkit.block.data.type.Cake cake)) return;
 
             int bitesBefore = cake.getBites();
+            Location loc = block.getLocation();
 
             Bukkit.getScheduler().runTask(plugin, () -> {
-
-                if (!(block.getBlockData() instanceof org.bukkit.block.data.type.Cake newCake)) {
-                    checkTrackers(player, "ITEM_CONSUME", "CAKE", 1, block);
+                if (!player.isOnline()) return;
+                Block now = loc.getBlock();
+                if (!(now.getBlockData() instanceof org.bukkit.block.data.type.Cake newCake)) {
+                    checkTrackers(player, "ITEM_CONSUME", "CAKE", 1, now);
                     return;
                 }
 
@@ -430,9 +531,8 @@ public class TrackerListener implements Listener {
                 int eaten = bitesAfter - bitesBefore;
 
                 if (eaten > 0) {
-                    checkTrackers(player, "ITEM_CONSUME", "CAKE", eaten, block);
+                    checkTrackers(player, "ITEM_CONSUME", "CAKE", eaten, now);
                 }
-
             });
         }
     }
@@ -488,13 +588,20 @@ public class TrackerListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFish(PlayerFishEvent e) {
-        if (e.getState() == PlayerFishEvent.State.CAUGHT_FISH)
-            checkTrackers(e.getPlayer(), "FISH_CAUGHT", null, 1, null);
+        if (e.getState() == PlayerFishEvent.State.CAUGHT_FISH) {
+            ItemStack rod = (e.getHand() == EquipmentSlot.OFF_HAND)
+                    ? e.getPlayer().getInventory().getItemInOffHand()
+                    : e.getPlayer().getInventory().getItemInMainHand();
+            checkTrackers(e.getPlayer(), "FISH_CAUGHT", null, 1, null, rod, null);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onConsume(PlayerItemConsumeEvent e) {
-        checkTrackers(e.getPlayer(), "ITEM_CONSUME", e.getItem().getType().name(), 1, null);
+        ItemStack active = (e.getHand() == EquipmentSlot.OFF_HAND)
+                ? e.getPlayer().getInventory().getItemInOffHand()
+                : e.getPlayer().getInventory().getItemInMainHand();
+        checkTrackers(e.getPlayer(), "ITEM_CONSUME", e.getItem().getType().name(), 1, null, active, null);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -514,27 +621,63 @@ public class TrackerListener implements Listener {
         checkTrackers(player, "FALL_DAMAGE", null, damage, null);
     }
 
-    @EventHandler
+    private int getAvailableSpaceFor(Player player, ItemStack result) {
+        int maxStack = Math.max(1, result.getMaxStackSize());
+        int space = 0;
+        for (ItemStack slot : player.getInventory().getStorageContents()) {
+            if (slot == null || slot.getType().isAir()) {
+                space += maxStack;
+            } else if (slot.isSimilar(result) && slot.getAmount() < maxStack) {
+                space += (maxStack - slot.getAmount());
+            }
+        }
+        return space;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onCraft(CraftItemEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (event.getAction() == InventoryAction.NOTHING) return;
 
         ItemStack result = event.getRecipe().getResult();
+        if (result == null || result.getType().isAir()) return;
 
         String targetName = result.getType().name();
-
         int perCraftAmount = result.getAmount();
+        if (perCraftAmount <= 0) return;
 
         CraftingInventory inv = event.getInventory();
-
-        int crafts = 1;
+        int crafts;
 
         if (event.isShiftClick()) {
-            crafts = getMaxCrafts(inv, event.getRecipe());
+            int maxByIngredients = getMaxCrafts(inv, event.getRecipe());
+            int availableSpace = getAvailableSpaceFor(player, result);
+            int maxBySpace = availableSpace / perCraftAmount;
+            crafts = Math.min(maxByIngredients, maxBySpace);
+            if (crafts <= 0) return;
+        } else {
+            ClickType click = event.getClick();
+            if (click == ClickType.NUMBER_KEY) {
+                ItemStack hotbarItem = player.getInventory().getItem(event.getHotbarButton());
+                if (hotbarItem != null && !hotbarItem.getType().isAir()) return;
+            } else if (click == ClickType.SWAP_OFFHAND) {
+                ItemStack offhand = player.getInventory().getItemInOffHand();
+                if (offhand != null && !offhand.getType().isAir()) return;
+            } else if (click != ClickType.DROP && click != ClickType.CONTROL_DROP) {
+                ItemStack cursor = event.getCursor();
+                if (cursor != null && !cursor.getType().isAir()) {
+                    if (!cursor.isSimilar(result) || cursor.getAmount() + perCraftAmount > cursor.getMaxStackSize()) {
+                        return;
+                    }
+                }
+            }
+            crafts = 1;
         }
 
         int totalAmount = perCraftAmount * crafts;
-
-        checkTrackers(player, "CRAFT_ITEM", targetName, totalAmount, null);
+        if (totalAmount > 0) {
+            checkTrackers(player, "CRAFT_ITEM", targetName, totalAmount, null);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

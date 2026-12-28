@@ -13,13 +13,15 @@ messages:
   tracker_remover_used: "Removed trackers from item and returned them to your inventory."
   no_trackers_to_remove: "&cThis item does not have any trackers to remove."
 
-  application-effects:
-    sound:
-      enabled: true
-      type: "ENTITY_PLAYER_LEVELUP"
-      volume: 1.0
-      pitch: 1.0
-    particle:
-      enabled: true
-      type: "HAPPY_VILLAGER"
-      count: 15
+convert-old-trackers: false
+
+application-effects:
+  sound:
+    enabled: true
+    type: "ENTITY_PLAYER_LEVELUP"
+    volume: 1.0
+    pitch: 1.0
+  particle:
+    enabled: true
+    type: "HAPPY_VILLAGER"
+    count: 15

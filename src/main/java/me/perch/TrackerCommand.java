@@ -79,8 +79,13 @@ public class TrackerCommand implements CommandExecutor, TabCompleter {
 
             for (String id : trackerIds) {
                 if (ItemUtil.hasTracker(hand, id)) {
-                    player.getInventory().addItem(plugin.getTrackerManager().getTrackerItem(id));
                     YamlConfiguration config = plugin.getTrackerManager().getTrackerConfig(id);
+                    if (config == null) continue;
+                    ItemStack returned = plugin.getTrackerManager().getTrackerItem(id);
+                    if (returned != null && !ItemUtil.isLegacyConverted(hand, id)) {
+                        var overflow = player.getInventory().addItem(returned);
+                        overflow.values().forEach(extra -> player.getWorld().dropItemNaturally(player.getLocation(), extra));
+                    }
                     String format = config.getString("lore-format");
                     ItemUtil.removeTracker(hand, id, format);
                     removed = true;
@@ -99,6 +104,9 @@ public class TrackerCommand implements CommandExecutor, TabCompleter {
             plugin.reloadConfig();
             plugin.getTrackerManager().loadTrackers();
             plugin.getTrackerManager().loadTrackerRemover();
+            if (plugin.getTrackerListener() != null) {
+                plugin.getTrackerListener().refreshTrackerCache();
+            }
             sender.sendMessage(prefix + plugin.getConfigManager().getMessage("reload"));
             return true;
         }
