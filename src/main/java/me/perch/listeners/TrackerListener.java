@@ -544,7 +544,10 @@ public class TrackerListener implements Listener {
         if (e.getEntity() instanceof Player victim) {
             checkTrackers(killer, "PLAYER_KILL", victim.getType().name(), 1, null);
             if (!victim.getUniqueId().equals(killer.getUniqueId())) {
-                checkBugPlayerKillTrackers(killer, victim.getName());
+                String plainDisplayName = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+                        .plainText()
+                        .serialize(victim.displayName());
+                checkBugPlayerKillTrackers(killer, victim.getName(), plainDisplayName);
             }
         } else {
             checkTrackers(killer, "MOB_KILL", e.getEntity().getType().name(), 1, null);
@@ -552,8 +555,8 @@ public class TrackerListener implements Listener {
         }
     }
 
-    private void checkBugPlayerKillTrackers(Player killer, String victimName) {
-        if (victimName == null || victimName.isEmpty()) return;
+    private void checkBugPlayerKillTrackers(Player killer, String victimName, String victimDisplayName) {
+        if ((victimName == null || victimName.isEmpty()) && (victimDisplayName == null || victimDisplayName.isEmpty())) return;
         List<String> bugTrackerIds = eventTrackerCache.get("BUG_KILL");
         if (bugTrackerIds == null || bugTrackerIds.isEmpty()) return;
 
@@ -561,7 +564,7 @@ public class TrackerListener implements Listener {
         for (String id : bugTrackerIds) {
             YamlConfiguration config = plugin.getTrackerManager().getTrackerConfig(id);
             if (config == null) continue;
-            if (matchesBugPlayerName(victimName, config)) {
+            if (matchesBugPlayerName(victimName, config) || matchesBugPlayerName(victimDisplayName, config)) {
                 if (matchingIds == null) matchingIds = new ArrayList<>();
                 matchingIds.add(id);
             }
