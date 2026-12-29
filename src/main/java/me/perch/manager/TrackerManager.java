@@ -39,6 +39,7 @@ public class TrackerManager {
                 "blocks_broken.yml",
                 "blocks_placed.yml",
                 "bosses_killed.yml",
+                "bugs_squashed.yml",
                 "crops_farmed.yml",
                 "damage_dealt.yml",
                 "distance_sneaked.yml",

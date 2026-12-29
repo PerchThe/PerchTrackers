@@ -541,8 +541,87 @@ public class TrackerListener implements Listener {
     public void onEntityDeath(EntityDeathEvent e) {
         if (e.getEntity().getKiller() == null) return;
         Player killer = e.getEntity().getKiller();
-        String type = (e.getEntity() instanceof Player) ? "PLAYER_KILL" : "MOB_KILL";
-        checkTrackers(killer, type, e.getEntity().getType().name(), 1, null);
+        if (e.getEntity() instanceof Player victim) {
+            checkTrackers(killer, "PLAYER_KILL", victim.getType().name(), 1, null);
+            if (!victim.getUniqueId().equals(killer.getUniqueId())) {
+                checkBugPlayerKillTrackers(killer, victim.getName());
+            }
+        } else {
+            checkTrackers(killer, "MOB_KILL", e.getEntity().getType().name(), 1, null);
+            checkTrackers(killer, "BUG_KILL", e.getEntity().getType().name(), 1, null);
+        }
+    }
+
+    private void checkBugPlayerKillTrackers(Player killer, String victimName) {
+        if (victimName == null || victimName.isEmpty()) return;
+        List<String> bugTrackerIds = eventTrackerCache.get("BUG_KILL");
+        if (bugTrackerIds == null || bugTrackerIds.isEmpty()) return;
+
+        List<String> matchingIds = null;
+        for (String id : bugTrackerIds) {
+            YamlConfiguration config = plugin.getTrackerManager().getTrackerConfig(id);
+            if (config == null) continue;
+            if (matchesBugPlayerName(victimName, config)) {
+                if (matchingIds == null) matchingIds = new ArrayList<>();
+                matchingIds.add(id);
+            }
+        }
+        if (matchingIds == null || matchingIds.isEmpty()) return;
+
+        ItemStack activeTool = killer.getInventory().getItemInMainHand();
+        if (activeTool != null && !activeTool.getType().isAir() && !isArmorItem(activeTool.getType())) {
+            checkSingleItem(activeTool, matchingIds, null, 1, null, null);
+        }
+        for (ItemStack armor : killer.getInventory().getArmorContents()) {
+            checkSingleItem(armor, matchingIds, null, 1, null, null);
+        }
+    }
+
+    static boolean matchesBugPlayerName(String playerName, YamlConfiguration config) {
+        if (playerName == null || playerName.isEmpty()) return false;
+        String lower = playerName.toLowerCase(Locale.ROOT);
+
+        List<String> substringKeywords = config.getStringList("player-name-keywords");
+        for (String kw : substringKeywords) {
+            if (kw != null && !kw.isEmpty() && lower.contains(kw.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+
+        List<String> wordKeywords = config.getStringList("player-name-word-keywords");
+        if (!wordKeywords.isEmpty()) {
+            // Split on underscores, digits, and CamelCase boundaries (e.g. "HachiiBee" -> ["hachii", "bee"])
+            String spaced = playerName.replaceAll("([a-z])([A-Z])", "$1 $2")
+                    .replaceAll("([A-Z]+)([A-Z][a-z])", "$1 $2")
+                    .replaceAll("[^A-Za-z]+", " ")
+                    .trim();
+            String[] tokens = spaced.isEmpty() ? new String[0] : spaced.toLowerCase(Locale.ROOT).split("\\s+");
+
+            for (String kw : wordKeywords) {
+                if (kw == null || kw.isEmpty()) continue;
+                String lowerKw = kw.toLowerCase(Locale.ROOT);
+                for (String token : tokens) {
+                    if (token.equals(lowerKw) || token.equals(lowerKw + "s") || token.equals(lowerKw + "z")) {
+                        return true;
+                    }
+                }
+                // Also match lowercase "bee" (e.g. hachiibee, beekeeper, beegirl) while skipping beef/beer/been/beet
+                if (lowerKw.equals("bee")) {
+                    int idx = lower.indexOf("bee");
+                    while (idx >= 0) {
+                        int after = idx + 3;
+                        if (after >= lower.length()) return true;
+                        char next = lower.charAt(after);
+                        if (next != 'f' && next != 'r' && next != 'n' && next != 't') {
+                            return true;
+                        }
+                        idx = lower.indexOf("bee", idx + 1);
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
