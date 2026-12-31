@@ -4,7 +4,21 @@ import me.perch.listeners.TrackerListener;
 import me.perch.listeners.ConvertOldTrackersListener;
 import me.perch.manager.ConfigManager;
 import me.perch.manager.TrackerManager;
+import net.luckperms.api.LuckPerms;
+import net.luckperms.api.LuckPermsProvider;
+import net.luckperms.api.event.EventSubscription;
+import net.luckperms.api.event.node.NodeAddEvent;
+import net.luckperms.api.event.node.NodeRemoveEvent;
+import net.luckperms.api.model.user.User;
+import net.luckperms.api.node.Node;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 
 public class Trackers extends JavaPlugin {
 
@@ -12,6 +26,7 @@ public class Trackers extends JavaPlugin {
     private TrackerManager trackerManager;
     private ConfigManager configManager;
     private TrackerListener trackerListener;
+    private final List<EventSubscription<?>> lpSubscriptions = new ArrayList<>();
 
     private void migrateLegacyDataFolder(String legacyName) {
         java.io.File oldDir = new java.io.File(getDataFolder().getParentFile(), legacyName);
@@ -61,7 +76,51 @@ public class Trackers extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new ConvertOldTrackersListener(this), this);
 
+        hookLuckPermsCustomTagEvents();
+
         getLogger().info("EvergreenTrackers enabled and listeners registered!");
+    }
+
+    @Override
+    public void onDisable() {
+        for (EventSubscription<?> sub : lpSubscriptions) {
+            try {
+                sub.close();
+            } catch (Throwable ignored) {}
+        }
+        lpSubscriptions.clear();
+    }
+
+    private void hookLuckPermsCustomTagEvents() {
+        if (!getServer().getPluginManager().isPluginEnabled("LuckPerms")) return;
+        try {
+            LuckPerms lp = LuckPermsProvider.get();
+            lpSubscriptions.add(lp.getEventBus().subscribe(this, NodeAddEvent.class, e -> {
+                if (e.isUser() && isCustomTagNode(e.getNode())) {
+                    scheduleCustomTagSync(((User) e.getTarget()).getUniqueId());
+                }
+            }));
+            lpSubscriptions.add(lp.getEventBus().subscribe(this, NodeRemoveEvent.class, e -> {
+                if (e.isUser() && isCustomTagNode(e.getNode())) {
+                    scheduleCustomTagSync(((User) e.getTarget()).getUniqueId());
+                }
+            }));
+        } catch (Throwable t) {
+            getLogger().warning("Could not hook LuckPerms events for custom tag tracker: " + t.getMessage());
+        }
+    }
+
+    private static boolean isCustomTagNode(Node node) {
+        return node != null && node.getKey().toLowerCase(Locale.ROOT).startsWith("custom.");
+    }
+
+    private void scheduleCustomTagSync(UUID uuid) {
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            Player player = Bukkit.getPlayer(uuid);
+            if (player != null && player.isOnline() && trackerListener != null) {
+                trackerListener.syncCustomTagsForPlayer(player);
+            }
+        }, 2L);
     }
 
     public static Trackers getInstance() {

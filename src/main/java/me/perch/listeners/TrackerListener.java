@@ -1,10 +1,18 @@
 package me.perch.listeners;
 
+import com.destroystokyo.paper.event.player.PlayerArmorChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerJumpEvent;
 import com.vexsoftware.votifier.model.VotifierEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
 import me.perch.Trackers;
 import me.perch.util.ItemUtil;
+import net.luckperms.api.LuckPerms;
+import net.luckperms.api.LuckPermsProvider;
+import net.luckperms.api.model.user.User;
+import net.luckperms.api.node.Node;
+import net.luckperms.api.node.NodeType;
+import net.luckperms.api.node.types.PermissionNode;
+import net.luckperms.api.query.QueryOptions;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -303,8 +311,14 @@ public class TrackerListener implements Listener {
             return;
         }
 
+        int initialValue = 0;
+        String trackerType = config.getString("type", "");
+        if ("CUSTOM_TAGS_OWNED".equalsIgnoreCase(trackerType)) {
+            initialValue = countCustomTagsOwned(player);
+        }
+
         ItemMeta toolMeta = current.getItemMeta();
-        toolMeta.getPersistentDataContainer().set(ItemUtil.statKey(trackerId), PersistentDataType.INTEGER, 0);
+        toolMeta.getPersistentDataContainer().set(ItemUtil.statKey(trackerId), PersistentDataType.INTEGER, initialValue);
         current.setItemMeta(toolMeta);
 
         ItemUtil.updateItemLore(current, trackerId, config.getString("lore-format"));
@@ -768,6 +782,187 @@ public class TrackerListener implements Listener {
         if (!(snowball.getShooter() instanceof Player player)) return;
 
         checkTrackers(player, "SNOWBALL_THROW", Material.SNOWBALL.name(), 1, null);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent e) {
+        List<String> tagTrackers = eventTrackerCache.get("CUSTOM_TAGS_OWNED");
+        if (tagTrackers == null || tagTrackers.isEmpty()) return;
+
+        Player player = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (player.isOnline()) {
+                syncCustomTagsForPlayer(player);
+            }
+        }, 10L);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onArmorChange(PlayerArmorChangeEvent e) {
+        List<String> tagTrackers = eventTrackerCache.get("CUSTOM_TAGS_OWNED");
+        if (tagTrackers == null || tagTrackers.isEmpty()) return;
+
+        ItemStack item = e.getNewItem();
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return;
+        if (!hasAnyTracker(item, tagTrackers)) return;
+
+        Player player = e.getPlayer();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (player.isOnline()) {
+                syncCustomTagsForPlayer(player);
+            }
+        });
+    }
+
+    public void syncCustomTagsForPlayer(Player player) {
+        if (player == null || !player.isOnline()) return;
+        List<String> tagTrackers = eventTrackerCache.get("CUSTOM_TAGS_OWNED");
+        if (tagTrackers == null || tagTrackers.isEmpty()) return;
+
+        // Quick scan before computing custom tag count so players without this tracker do zero extra work
+        boolean foundAny = false;
+        ItemStack[] armor = player.getInventory().getArmorContents();
+        for (ItemStack it : armor) {
+            if (hasAnyTracker(it, tagTrackers)) { foundAny = true; break; }
+        }
+        ItemStack[] storage = player.getInventory().getStorageContents();
+        if (!foundAny) {
+            for (ItemStack it : storage) {
+                if (hasAnyTracker(it, tagTrackers)) { foundAny = true; break; }
+            }
+        }
+        ItemStack offhand = player.getInventory().getItemInOffHand();
+        if (!foundAny && hasAnyTracker(offhand, tagTrackers)) {
+            foundAny = true;
+        }
+        if (!foundAny) return;
+
+        int owned = countCustomTagsOwned(player);
+        boolean changed = false;
+
+        for (int i = 0; i < armor.length; i++) {
+            if (applyFixedStat(armor[i], tagTrackers, owned)) {
+                changed = true;
+            }
+        }
+        if (changed) {
+            player.getInventory().setArmorContents(armor);
+        }
+
+        for (int i = 0; i < storage.length; i++) {
+            if (applyFixedStat(storage[i], tagTrackers, owned)) {
+                player.getInventory().setItem(i, storage[i]);
+            }
+        }
+        if (applyFixedStat(offhand, tagTrackers, owned)) {
+            player.getInventory().setItemInOffHand(offhand);
+        }
+    }
+
+    private boolean hasAnyTracker(ItemStack item, List<String> trackerIds) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return false;
+        for (String id : trackerIds) {
+            if (ItemUtil.hasTracker(item, id)) return true;
+        }
+        return false;
+    }
+
+    private boolean applyFixedStat(ItemStack item, List<String> trackerIds, int value) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return false;
+        boolean updated = false;
+        for (String id : trackerIds) {
+            if (!ItemUtil.hasTracker(item, id)) continue;
+            YamlConfiguration config = plugin.getTrackerManager().getTrackerConfig(id);
+            if (config == null) continue;
+            if (!isAllowed(item.getType().name(), config.getStringList("allowed-items"))) continue;
+            if (ItemUtil.setTrackerStat(item, id, value)) {
+                ItemUtil.updateItemLore(item, id, config.getString("lore-format"));
+                updated = true;
+            }
+        }
+        return updated;
+    }
+
+    public int countCustomTagsOwned(Player player) {
+        if (player == null) return 0;
+
+        org.bukkit.plugin.Plugin tagsPlugin = Bukkit.getPluginManager().getPlugin("EvergreenTags");
+        if (tagsPlugin == null || !tagsPlugin.isEnabled()) {
+            tagsPlugin = Bukkit.getPluginManager().getPlugin("PerchTags");
+        }
+        if (tagsPlugin == null || !tagsPlugin.isEnabled()) return 0;
+
+        try {
+            Object tagManager = tagsPlugin.getClass().getMethod("getTagManager").invoke(tagsPlugin);
+            if (tagManager == null) return 0;
+
+            @SuppressWarnings("unchecked")
+            Map<String, List<?>> categories = (Map<String, List<?>>) tagManager.getClass().getMethod("getCategories").invoke(tagManager);
+            if (categories == null || categories.isEmpty()) return 0;
+
+            // Collect all Tag entries from any category whose tags use the 'custom.' permission prefix
+            List<String> customTagBasePerms = new ArrayList<>();
+            for (List<?> tags : categories.values()) {
+                if (tags == null) continue;
+                for (Object tag : tags) {
+                    if (tag == null) continue;
+                    String perm = String.valueOf(tag.getClass().getMethod("getPermission").invoke(tag));
+                    if (perm == null) continue;
+                    String basePerm = perm.split(":")[0].toLowerCase(Locale.ROOT);
+                    if (basePerm.startsWith("custom.")) {
+                        customTagBasePerms.add(basePerm);
+                    }
+                }
+            }
+            if (customTagBasePerms.isEmpty()) return 0;
+
+            // Prefer explicit LuckPerms nodes (ignoring '*' / 'custom.*' wildcards so OPs/staff only count their actual custom tags)
+            Set<String> explicitCustomPerms = readExplicitCustomPermsFromLuckPerms(player.getUniqueId());
+            if (explicitCustomPerms != null) {
+                int count = 0;
+                for (String basePerm : customTagBasePerms) {
+                    if (explicitCustomPerms.contains(basePerm)) {
+                        count++;
+                    }
+                }
+                return count;
+            }
+
+            // Fallback when LuckPerms is unavailable
+            if (player.isOp()) return 0;
+            int count = 0;
+            for (String basePerm : customTagBasePerms) {
+                if (player.hasPermission(basePerm)) {
+                    count++;
+                }
+            }
+            return count;
+        } catch (Throwable t) {
+            plugin.getLogger().warning("Failed to count custom tags for " + player.getName() + ": " + t.getMessage());
+            return 0;
+        }
+    }
+
+    private Set<String> readExplicitCustomPermsFromLuckPerms(UUID uuid) {
+        if (!Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) return null;
+        try {
+            LuckPerms lp = LuckPermsProvider.get();
+            User user = lp.getUserManager().getUser(uuid);
+            if (user == null) return null;
+
+            Set<String> owned = new HashSet<>();
+            for (Node node : user.resolveInheritedNodes(QueryOptions.nonContextual())) {
+                if (node.getType() != NodeType.PERMISSION) continue;
+                if (!node.getValue() || node.hasExpired()) continue;
+                String key = ((PermissionNode) node).getPermission().toLowerCase(Locale.ROOT);
+                if (key.startsWith("custom.") && !key.equals("custom.*")) {
+                    owned.add(key);
+                }
+            }
+            return owned;
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
 

@@ -56,6 +56,20 @@ public class ItemUtil {
         item.setItemMeta(meta);
     }
 
+    public static boolean setTrackerStat(ItemStack item, String trackerId, int value) {
+        if (item == null || !item.hasItemMeta()) return false;
+
+        NamespacedKey key = statKey(trackerId);
+        ItemMeta meta = item.getItemMeta();
+
+        int current = meta.getPersistentDataContainer().getOrDefault(key, PersistentDataType.INTEGER, Integer.MIN_VALUE);
+        if (current == value) return false;
+
+        meta.getPersistentDataContainer().set(key, PersistentDataType.INTEGER, value);
+        item.setItemMeta(meta);
+        return true;
+    }
+
     private static Pattern buildTrackerLinePattern(String loreFormatRaw) {
         if (loreFormatRaw == null || loreFormatRaw.isEmpty()) return null;
         String[] parts = loreFormatRaw.split("\\{count_commas\\}", -1);

@@ -41,6 +41,7 @@ public class TrackerManager {
                 "bosses_killed.yml",
                 "bugs_squashed.yml",
                 "crops_farmed.yml",
+                "custom_tags_owned.yml",
                 "damage_dealt.yml",
                 "distance_sneaked.yml",
                 "endermen_killed.yml",
